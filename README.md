@@ -1,99 +1,124 @@
-# 🚀 GitPad v1.3 — Desktop Git & GitHub Control Center
-
 <p align="center">
-  <img src="./frontend/src/logogitpad.png" alt="GitPad Logo" width="120" />
+  <img src="./frontend/src/logogitpad.png" alt="GitPad Logo" width="110" />
 </p>
 
-**GitPad** هو تطبيق سطح مكتب متكامل ومستقل لبيئة ويندوز (Windows Desktop Application) يربط بين إدارة المستودعات المحلية (Local Git Repositories) وسيرفرات GitHub بتجربة رسمية وسريعة بدون الحاجة لتثبيت Java على جهاز المستخدم النهائي.
+<h1 align="center">GitPad</h1>
+
+<p align="center">
+  <strong>A local-first, self-hosted Git &amp; GitHub Control Center that replaces repetitive terminal commands with a fast, tactile, dark-mode web UI.</strong>
+</p>
 
 ---
 
-## 🌟 المميزات الرئيسية (Key Features - v1.3)
+## What is GitPad?
 
-1. **دعم كامل لسطح المكتب بدون تبعيات (Zero Dependencies Executable)**:
-   - حزمة مستقيمة `GitPad.exe` مدمج بها الـ JRE التلقائي عبر `jpackage`.
-   - تعمل بدون إظهار أي نافذة CMD سوداء في الخلفية.
+**GitPad** is a local desktop & web control center built with **Java 21 / Spring Boot** and **React / Tailwind CSS**. It connects your GitHub account with your local project folders so you can clone, commit, push, pull, switch branches, manage stashes, create new repositories, and inspect/revert commit history from one clean GitHub-Dark interface.
 
-2. **إنشاء ريبو جديد فوري على GitHub ومحلياً (+ New Repo)**:
-   - إنشاء المستودع على GitHub وتأطيره محلياً برابط أوتوماتيكي والتمرير التلقائي لتوكن الحساب في الذاكرة لتفادي مشاكل الـ Push على الأجهزة الجديدة.
-
-3. **مستكشف مجلدات الويندوز الأصلي (Native Folder Picker)**:
-   - اختيار مسارات الـ Workspace والمستودعات نافذة خيارات الويندوز التفاعلية بضغطة زر دون الحاجة لكتابة المسار يدوياً.
-
-4. **البحث والدمج للتعديلات (Commit History Search & Squash)**:
-   - تصفية وسجل التعديلات فورياً بالبحث.
-   - دمج آخر `N` من الـ Commits بضغطة زر واحدة قبل رفعها.
-
-5. **إدارة الـ Stashes المتعددة (Named Multiple Stashes Manager)**:
-   - حفظ الـ Stashes بأسماء توضيحية، وتطبيقها (Apply) أو إسقاطها (Drop) بسهولة.
-
-6. **مزامنة جماعية لكل المشاريع (Batch "Pull All")**:
-   - تحديث وسحب التغييرات من GitHub لكافة المشاريع المحلية بنقرة واحدة.
-
-7. **مشغلات الفتح السريع (One-Click Quick Launchers)**:
-   - فتح المشروع مباشرة في **VS Code**، **IntelliJ IDEA**، **Terminal**، أو **Windows Explorer**.
-
-8. **منقذ بورتات وسيرفرات التطوير (Dev Server Rescue / Port Killer)**:
-   - كشف البورتات العالقة (`8080`, `3000`, `5173` وغيرها) وإغلاق العملية المحتكزة (`taskkill`) بنقرة زر.
+All Git commands run natively on your machine (`ProcessBuilder`), and your configuration is stored locally in `~/.gitpad/config.json`.
 
 ---
 
-## 📥 كيف تشغل وتوزع البرنامج للجمهور (Distribution Guide)
+## Key Features
 
-### 1️⃣ الرفـع للتوزيع (Uploading for Public Distribution)
-
-تطبيق **GitPad** يُبنى كاملاً في مجلد مستقل يحتوي على ملف `GitPad.exe` بالإضافة لمجلد التبعيات الضمني `runtime/` و `app/`.
-
-1. المجلد الجاهز للرفع مفطوط ومجهز في المسار:
-   `C:\projects\gitpad\GitPad-v1.3-Windows-x64.zip` (أو مجلد `dist-windows\GitPad`).
-2. **الرفع عبر GitHub Releases (الطريقة الأولى والأفضل):**
-   - افتح مستودعك على GitHub واضغط على **Releases** ➔ **Draft a new release**.
-   - اختر اسم إبرام الإصدار مثل `v1.3.0`.
-   - ارفع الملف المعبأ: `GitPad-v1.3-Windows-x64.zip`.
-   - انشر الإصدار (Publish Release).
-
-3. **الرفع عبر Google Drive / Mega / Dropbox (الطريقة الثانية):**
-   - ارفع ملف `GitPad-v1.3-Windows-x64.zip` وشارك رابط التحميل مباشرة للمستخدمين.
+- **Workspace & GitHub Sync:** Automatically fetches your GitHub repositories and matches them with local clones in your workspace (scanning up to 2 levels deep plus custom linked folders), showing `Synced`, `Uncommitted changes`, and `Remote Only` status.
+- **Tactile Git Action Deck:** One-click **Quick Push** (`git add -A`, commit, push), **Pull Latest**, **Pull All** (batch update all local repos), **Git Status**, and **Clone to Workspace**.
+- **Commit Box with Shortcuts:** Prefix chips (`feat:`, `fix:`, `refactor:`, `ui:`) and `Ctrl + Enter` to commit & push immediately.
+- **Create & Publish New Repos (`+ New Repo`):** Create a public or private GitHub repository from the UI, pick an existing folder or create one via the native **Browse...** folder picker, initialize Git, and push `main` automatically.
+- **Branch Management:** Instant branch dropdown switcher and inline **New Branch** (`git checkout -b`) creator.
+- **Recent Versions & History Tools:** View commit timeline, search commit logs, **Squash** recent commits, or safely **Revert** (`git revert --no-edit`) any commit.
+- **Named Stashes Manager:** Save, apply, and drop named Git stashes without memorizing stash indexes.
+- **Developer Quick Tools:** Open any local repo directly in **VS Code**, **IntelliJ IDEA**, **Terminal**, or **File Explorer**, plus a live **Dev Ports** inspector/killer and a draggable, collapsible **Terminal Output** console.
+- **Conflict-Free Desktop Experience:** Runs on port `45678` with automatic fallback to any free port, opens your browser on startup, and includes a **Quit** button to shut down the background server cleanly.
 
 ---
 
-### 2️⃣ دليل التشغيل للمستخدم النهائي (End-User Instructions)
+## How to Run GitPad
 
-1. **فك الضغط**: قم بفك ضغط ملف `GitPad-v1.3-Windows-x64.zip` في أي مكان على جهازك (مثلاً: `C:\GitPad` أو في مجلد Downloads).
-2. **التشغيل**: اضغط مرتين على `GitPad.exe`.
-3. **العمل في الخلفية والتصفح**:
-   - سيقوم البرنامج ببدء سيرفر الخلفية على بورت آمن `45678` وفتح المتصفح تلقائياً على `http://localhost:45678`.
-4. **الإعداد المبدئي (Settings)**:
-   - أدخل توكن **GitHub Personal Access Token (PAT)** أو اضغط **Login with GitHub** للربط بـ OAuth.
-   - حدد مسار بيئة العمل الرئيسية (Workspace Path) مثل `C:\projects`.
-5. **الإغلاق الآمن (Quit)**:
-   - عند الانتهاء من استخدام البرنامج، اضغط على زر **Quit** الملون بالأحمر في أعلى الواجهة لإغلاق سيرفر الخلفية بضغطة واحدة.
+### Option 1: Portable Windows Release (No Java or Node.js Required)
+
+1. Download **`GitPad-Windows-x64.zip`** from the repository's **Releases** page and extract it anywhere (e.g. `C:\GitPad`).
+2. Double-click **`Start-GitPad.bat`** (or run **`Create-Desktop-Shortcut.bat`** once to place a **GitPad** icon on your Desktop).
+3. GitPad starts silently in the background and opens `http://localhost:45678` in your default browser.
+4. When finished, click **Quit** (top-right) to stop the background server.
 
 ---
 
-## 🛠️ بناء البرنامج من السورس كود (Rebuilding from Source)
+### Option 2: Clone & Run from Source (Developers)
 
-إذا قمت بإجراء أي تعديلات على الكود المصدري في الـ Frontend أو الـ Backend، يمكنك إعادة بناء النسخة التنفيذية في أي وقت من خلال تشغيل السكربت الموحد:
+#### Prerequisites
+- **Java 21+** (JDK)
+- **Node.js 18+** & **npm**
+- **Git** installed and available in `PATH`
+
+#### 1. Clone the repository
+```bash
+git clone https://github.com/isalmramadan0111/GitPad.git
+cd GitPad
+```
+
+#### 2. Start the Backend (Spring Boot — port `45678`)
+```powershell
+cd backend/backend
+.\mvnw.cmd spring-boot:run
+```
+*(On macOS/Linux, run `./mvnw spring-boot:run`.)*
+
+#### 3. Start the Frontend (React + Vite — port `5173`)
+In a second terminal:
+```powershell
+cd frontend
+npm install
+npm run dev
+```
+
+Open `http://localhost:5173` in your browser (Vite automatically proxies `/api` requests to the backend on `45678`), or open the port opened automatically by the backend.
+
+---
+
+### Option 3: Build Your Own Portable Windows Package
+
+Run the automated build script from the project root:
 
 ```powershell
-cd C:\projects\gitpad
 powershell -ExecutionPolicy Bypass -File .\build-windows.ps1
 ```
 
-سيقوم السكربت تلقائياً بـ:
-1. بناء واجهة React بـ Vite وإخراج حزمة الـ Static.
-2. نسخ ملفات الـ Static إلى مجلد static في Spring Boot.
-3. تجميع الـ Backend إلى ملف JAR مستقل.
-4. تحويل الـ JAR وأيقونة `gitpad.ico` عبر `jpackage` إلى ملف `GitPad.exe` المكتمل داخل `dist-windows\GitPad\`.
+This script will:
+1. Build the React production bundle (`frontend/dist`).
+2. Copy the static bundle into `backend/backend/src/main/resources/static/`.
+3. Package the Spring Boot fat JAR (`backend/backend/target/*.jar`).
+4. Generate a self-contained JRE via `jlink`, create `Start-GitPad.bat` & `Create-Desktop-Shortcut.bat`, and output `dist-windows/GitPad-Windows-x64.zip`.
+
+*(Cross-platform users on macOS/Linux can also run the packaged JAR directly with `java -jar app/gitpad.jar`.)*
 
 ---
 
-## 🏗️ المعمارية البرمجية (System Architecture)
+## First-Time Setup in the UI
 
-- **Backend**: Spring Boot 3 / Java 17 (REST APIs + JFileChooser Native Desktop integration).
-- **Frontend**: React 18 + Vite + Tailwind CSS + Lucide Icons + React Hot Toast.
-- **Packaging**: OpenJDK `jpackage` bundler with embedded light JRE runtime.
+1. Open **Settings** (opens automatically on first launch).
+2. Authenticate using either:
+   - **GitHub Personal Access Token (Classic)** with `repo` and `read:user` scopes *(recommended for local use)*, **or**
+   - **GitHub OAuth** (requires setting `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` environment variables on the backend).
+3. Select your **Local Workspace Path** (e.g., `C:\projects`) using the **Browse...** button.
+4. Click **Save & Sync** to load and match your repositories.
 
 ---
 
-<p center="align"><b>GitPad — Crafted for Speed, Efficiency & Clean Developer Experience.</b></p>
+## Project Structure
+
+```text
+gitpad/
+├── backend/backend/          # Java 21 / Spring Boot 4.2 REST API & Git executor
+├── frontend/                 # React 18 + Vite + Tailwind CSS dark-mode UI
+├── build-windows.ps1         # Automated Windows portable bundle & ZIP builder
+├── gitpad.ico                # Application icon for Windows shortcuts
+└── README.md
+```
+
+---
+
+## Tech Stack
+
+- **Backend:** Java 21, Spring Boot 4.2, Maven, Lombok, Jackson, Swing (`JFileChooser`)
+- **Frontend:** React 18, Vite, Tailwind CSS, Axios, Lucide React, React Hot Toast
+- **Packaging:** OpenJDK `jlink` portable runtime (`javaw.exe`)
