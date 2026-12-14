@@ -39,7 +39,7 @@ class GitOperationsServiceTest {
     void getCommitsParsesPipeDelimitedLogLines() {
         when(gitExecutor.execute(
                 "C:\\projects\\demo",
-                List.of("git", "log", "-n", "20", "--pretty=format:%h|%an|%ar|%s")
+                List.of("git", "log", "-n", "30", "--pretty=format:%h|%an|%ar|%s")
         )).thenReturn(new CommandResult(true,
                 "a1b2c3d|Islam|2 mins ago|feat: add control deck|with pipe\n" +
                 "e4f5g6h|Islam|1 hour ago|ui: polish dark theme"));
@@ -102,14 +102,16 @@ class GitOperationsServiceTest {
         Path expectedRepoDir = tempWorkspace.resolve("new-app");
         String dir = expectedRepoDir.toAbsolutePath().toString();
 
-        when(gitExecutor.execute(dir, List.of("git", "rev-parse", "--is-inside-work-tree")))
-                .thenReturn(new CommandResult(false, "not a git repo"));
         when(gitExecutor.execute(dir, List.of("git", "init")))
                 .thenReturn(new CommandResult(true, "Initialized"));
         when(gitExecutor.execute(dir, List.of("git", "branch", "-M", "main")))
                 .thenReturn(new CommandResult(true, "Renamed"));
-        when(gitExecutor.execute(dir, List.of("git", "add", ".")))
+        when(gitExecutor.execute(dir, List.of("git", "add", "-A")))
                 .thenReturn(new CommandResult(true, "Added"));
+        when(gitExecutor.execute(dir, List.of("git", "config", "user.name")))
+                .thenReturn(new CommandResult(true, "u"));
+        when(gitExecutor.execute(dir, List.of("git", "config", "user.email")))
+                .thenReturn(new CommandResult(true, "u@users.noreply.github.com"));
         when(gitExecutor.execute(dir, List.of("git", "rev-parse", "--verify", "HEAD")))
                 .thenReturn(new CommandResult(false, "no head"));
         when(gitExecutor.execute(dir, List.of("git", "diff", "--cached", "--quiet")))

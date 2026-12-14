@@ -35,7 +35,7 @@ public class GitHubSyncService {
         }
 
         // 1. Scan local workspace folders (up to 2 levels deep) and map remote URL -> local path
-        Map<String, String> localRepoMap = scanLocalWorkspace(config.workspacePath());
+        LocalScanResult localRepos = scanLocalWorkspace(config.workspacePath());
 
         // 2. Fetch repos from GitHub API
         JsonNode[] githubRepos = restClient.get()
@@ -57,8 +57,12 @@ public class GitHubSyncService {
                     ? repo.get("default_branch").asText("main")
                     : "main";
 
-            String normalizedUrl = normalizeGitUrl(cloneUrl);
-            String localPath = localRepoMap.get(normalizedUrl);
+            String normalizedSlug = normalizeGitHubSlug(cloneUrl);
+            String localPath = localRepos.bySlug().get(normalizedSlug);
+            if (localPath == null && !name.isBlank()) {
+                // Fallback by repository name when user renamed their GitHub username
+                localPath = localRepos.byRepoName().get(name.toLowerCase().trim());
+            }
             boolean isLocal = localPath != null;
 
             String currentBranch = defaultBranch;
@@ -68,8 +72,8 @@ public class GitHubSyncService {
                 CommandResult branchRes = gitExecutor.execute(localPath, List.of("git", "rev-parse", "--abbrev-ref", "HEAD"));
                 if (branchRes.success()) currentBranch = branchRes.output().trim();
 
-                CommandResult statusRes = gitExecutor.execute(localPath, List.of("git", "status", "--porcelain"));
-                hasChanges = statusRes.success() && !statusRes.output().equals("Command executed successfully.");
+                CommandResult statusRes = gitExecutor.execute(localPath, List.of("git", "status", "--porcelain", "--ignore-submodules=dirty"));
+                hasChanges = statusRes.success() && !statusRes.output().isBlank() && !statusRes.output().equals("Command executed successfully.");
             }
 
             result.add(new RepoInfo(name, fullName, cloneUrl, htmlUrl, defaultBranch, isLocal, localPath, currentBranch, hasChanges));
@@ -127,10 +131,33 @@ public class GitHubSyncService {
             }
             return created;
         } catch (RestClientResponseException ex) {
+            if (ex.getStatusCode().value() == 422 && ex.getResponseBodyAsString().contains("name already exists")) {
+                return resolveExistingEmptyRepo(token, name.trim());
+            }
             throw new IllegalStateException(
                     "GitHub repo creation failed (" + ex.getStatusCode().value() + "): " + ex.getResponseBodyAsString()
             );
         }
+    }
+
+    private JsonNode resolveExistingEmptyRepo(String token, String repoName) {
+        try {
+            GitHubUser user = fetchAuthenticatedUser();
+            JsonNode existing = restClient.get()
+                    .uri("/repos/{owner}/{repo}", user.login(), repoName)
+                    .header("Authorization", "Bearer " + token)
+                    .header("Accept", "application/vnd.github+json")
+                    .retrieve()
+                    .body(JsonNode.class);
+
+            if (existing != null && existing.path("size").asInt(-1) == 0) {
+                return existing;
+            }
+        } catch (Exception ignored) {
+        }
+        throw new IllegalStateException(
+                "A non-empty repository named '" + repoName + "' already exists on your GitHub account."
+        );
     }
 
     private String requireToken() {
@@ -141,18 +168,33 @@ public class GitHubSyncService {
         return config.githubToken().trim();
     }
 
-    private Map<String, String> scanLocalWorkspace(String workspacePath) {
-        Map<String, String> map = new HashMap<>();
-        if (workspacePath == null || workspacePath.isBlank()) return map;
+    private record LocalScanResult(Map<String, String> bySlug, Map<String, String> byRepoName) {}
+
+    private LocalScanResult scanLocalWorkspace(String workspacePath) {
+        Map<String, String> bySlug = new HashMap<>();
+        Map<String, String> byRepoName = new HashMap<>();
+
+        for (String linkedPath : configService.getLinkedRepoPaths()) {
+            File linkedDir = new File(linkedPath);
+            if (linkedDir.isDirectory()) {
+                tryRegisterLocalRepo(linkedDir, bySlug, byRepoName);
+            }
+        }
+
+        if (workspacePath == null || workspacePath.isBlank()) {
+            return new LocalScanResult(bySlug, byRepoName);
+        }
 
         File root = new File(workspacePath);
         File[] levelOneFolders = root.listFiles(File::isDirectory);
-        if (levelOneFolders == null) return map;
+        if (levelOneFolders == null) {
+            return new LocalScanResult(bySlug, byRepoName);
+        }
 
         for (File folder : levelOneFolders) {
             if (IGNORED_DIRS.contains(folder.getName())) continue;
 
-            if (tryRegisterLocalRepo(folder, map)) {
+            if (tryRegisterLocalRepo(folder, bySlug, byRepoName)) {
                 continue;
             }
 
@@ -161,26 +203,44 @@ public class GitHubSyncService {
             if (levelTwoFolders == null) continue;
             for (File subFolder : levelTwoFolders) {
                 if (IGNORED_DIRS.contains(subFolder.getName())) continue;
-                tryRegisterLocalRepo(subFolder, map);
+                tryRegisterLocalRepo(subFolder, bySlug, byRepoName);
             }
         }
-        return map;
+        return new LocalScanResult(bySlug, byRepoName);
     }
 
-    private boolean tryRegisterLocalRepo(File folder, Map<String, String> map) {
+    private boolean tryRegisterLocalRepo(File folder, Map<String, String> bySlug, Map<String, String> byRepoName) {
         Path gitDir = folder.toPath().resolve(".git");
         if (!Files.exists(gitDir)) {
             return false;
         }
         CommandResult res = gitExecutor.execute(folder.getAbsolutePath(), List.of("git", "remote", "get-url", "origin"));
         if (res.success() && !res.output().isBlank() && !res.output().equals("Command executed successfully.")) {
-            map.putIfAbsent(normalizeGitUrl(res.output().trim()), folder.getAbsolutePath());
+            String slug = normalizeGitHubSlug(res.output().trim());
+            bySlug.putIfAbsent(slug, folder.getAbsolutePath());
+            int slashIdx = slug.lastIndexOf('/');
+            if (slashIdx >= 0 && slashIdx + 1 < slug.length()) {
+                String repoOnly = slug.substring(slashIdx + 1);
+                byRepoName.putIfAbsent(repoOnly, folder.getAbsolutePath());
+            }
             return true;
         }
         return false;
     }
 
-    private String normalizeGitUrl(String url) {
-        return url.toLowerCase().replace(".git", "").trim();
+    private String normalizeGitHubSlug(String url) {
+        String clean = url.toLowerCase().trim();
+        if (clean.endsWith(".git")) {
+            clean = clean.substring(0, clean.length() - 4);
+        }
+        // Support git@github.com:owner/repo as well as https://github.com/owner/repo
+        if (clean.startsWith("git@github.com:")) {
+            return clean.substring("git@github.com:".length());
+        }
+        int ghIdx = clean.indexOf("github.com/");
+        if (ghIdx >= 0) {
+            return clean.substring(ghIdx + "github.com/".length());
+        }
+        return clean;
     }
 }

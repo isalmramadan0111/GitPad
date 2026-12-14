@@ -34,13 +34,20 @@ public class GitOperationsService {
         String commitMessage = isBlank(message) ? "Update via GitPad" : message.trim();
         String token = configService.getConfig().githubToken();
 
-        CommandResult add = gitExecutor.execute(path, List.of("git", "add", "."));
+        CommandResult add = gitExecutor.execute(path, List.of("git", "add", "-A"));
         if (!add.success()) {
             return add;
         }
 
+        ensureGitIdentity(path, null);
+
         CommandResult commit = gitExecutor.execute(path, List.of("git", "commit", "-m", commitMessage));
-        if (!commit.success()) {
+        boolean nothingNewToCommit = !commit.success() && (
+                commit.output().contains("nothing to commit") ||
+                commit.output().contains("no changes added")
+        );
+
+        if (!commit.success() && !nothingNewToCommit) {
             return commit;
         }
 
@@ -49,7 +56,10 @@ public class GitOperationsService {
             push = gitExecutor.executeAuthenticated(path, List.of("git", "push", "-u", "origin", "HEAD"), token);
         }
 
-        String combinedOutput = combineOutputs(commit.output(), push.output());
+        String combinedOutput = combineOutputs(
+                nothingNewToCommit ? "No new uncommitted files." : commit.output(),
+                push.output()
+        );
         return new CommandResult(push.success(), combinedOutput);
     }
 
@@ -123,9 +133,8 @@ public class GitOperationsService {
             throw new IllegalStateException("Failed to create folder '" + dirStr + "': " + ex.getMessage());
         }
 
-        // Initialize Git if not already inside a git repository
-        CommandResult checkRepo = gitExecutor.execute(dirStr, List.of("git", "rev-parse", "--is-inside-work-tree"));
-        if (!checkRepo.success()) {
+        // Initialize Git directly in targetDir so parent folders (e.g. C:\Users\<user>\.git) are never hijacked
+        if (!Files.exists(targetDir.resolve(".git"))) {
             CommandResult init = gitExecutor.execute(dirStr, List.of("git", "init"));
             if (!init.success()) {
                 throw new IllegalStateException("git init failed: " + init.output());
@@ -149,10 +158,15 @@ public class GitOperationsService {
             }
         }
 
-        CommandResult addRes = gitExecutor.execute(dirStr, List.of("git", "add", "."));
+        CommandResult addRes = gitExecutor.execute(dirStr, List.of("git", "add", "-A"));
         if (!addRes.success()) {
-            throw new IllegalStateException("git add . failed: " + addRes.output());
+            throw new IllegalStateException("git add -A failed: " + addRes.output());
         }
+
+        String ownerLogin = (fullName != null && fullName.contains("/"))
+                ? fullName.substring(0, fullName.indexOf('/'))
+                : null;
+        ensureGitIdentity(dirStr, ownerLogin);
 
         boolean hasCommits = gitExecutor.execute(dirStr, List.of("git", "rev-parse", "--verify", "HEAD")).success();
         boolean hasStagedChanges = !gitExecutor.execute(dirStr, List.of("git", "diff", "--cached", "--quiet")).success();
@@ -181,7 +195,25 @@ public class GitOperationsService {
             throw new IllegalStateException("git push failed: " + pushRes.output());
         }
 
+        configService.addLinkedRepoPath(dirStr);
         return new RepoInfo(repoName, fullName, cloneUrl, htmlUrl, "main", true, dirStr, "main", false);
+    }
+
+    private void ensureGitIdentity(String dirStr, String ownerLogin) {
+        String defaultName = !isBlank(ownerLogin) ? ownerLogin.trim() : "GitPad User";
+        String defaultEmail = !isBlank(ownerLogin)
+                ? ownerLogin.trim() + "@users.noreply.github.com"
+                : "gitpad@users.noreply.github.com";
+
+        CommandResult nameRes = gitExecutor.execute(dirStr, List.of("git", "config", "user.name"));
+        if (!nameRes.success() || isBlank(nameRes.output()) || EMPTY_OUTPUT_SENTINEL.equals(nameRes.output())) {
+            gitExecutor.execute(dirStr, List.of("git", "config", "user.name", defaultName));
+        }
+
+        CommandResult emailRes = gitExecutor.execute(dirStr, List.of("git", "config", "user.email"));
+        if (!emailRes.success() || isBlank(emailRes.output()) || EMPTY_OUTPUT_SENTINEL.equals(emailRes.output())) {
+            gitExecutor.execute(dirStr, List.of("git", "config", "user.email", defaultEmail));
+        }
     }
 
     public List<CommitInfo> getCommits(String path) {
