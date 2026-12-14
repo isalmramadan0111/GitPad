@@ -77,6 +77,15 @@ export default function App() {
       setCommits(commitList)
       setBranches(branchData.branches || [])
       setStashes(stashList || [])
+      if (branchData.currentBranch) {
+        setRepos((prev) =>
+          prev.map((r) =>
+            r.fullName === repo.fullName
+              ? { ...r, currentBranch: branchData.currentBranch }
+              : r
+          )
+        )
+      }
     } catch {
       setCommits([])
       setBranches([])
@@ -172,8 +181,13 @@ export default function App() {
         }
       )
       setIsCreateRepoOpen(false)
+      setRepos((prev) => [
+        newRepo,
+        ...prev.filter((r) => r.fullName !== newRepo.fullName),
+      ])
+      setSelectedRepoName(newRepo.fullName)
       toast.success(`Created & pushed ${newRepo.name}!`)
-      await syncWorkspace(newRepo.fullName)
+      syncWorkspace(newRepo.fullName)
       return true
     } catch (err) {
       const errMsg = err?.response?.data?.error || err?.message || 'Failed to create repository.'
@@ -205,9 +219,21 @@ export default function App() {
       if (result.success) {
         if (successMsg) toast.success(successMsg)
         if (refreshRepo) {
-          await syncWorkspace(selectedRepo?.fullName)
-          if (selectedRepo?.isLocal) {
-            await loadRepoDetails(selectedRepo)
+          if (actionKey === 'clone') {
+            await syncWorkspace(selectedRepo?.fullName)
+          } else if (selectedRepo?.isLocal) {
+            await loadRepoDetails(selectedRepo, commitSearchQuery)
+            if (actionKey === 'push') {
+              setRepos((prev) =>
+                prev.map((r) =>
+                  r.fullName === selectedRepo.fullName
+                    ? { ...r, hasChanges: false }
+                    : r
+                )
+              )
+            }
+            // Refresh full workspace status in the background without blocking the button spinner
+            syncWorkspace(selectedRepo?.fullName)
           }
         }
         return true

@@ -15,6 +15,10 @@ import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 @Service
 @RequiredArgsConstructor
@@ -34,51 +38,63 @@ public class GitHubSyncService {
             return List.of();
         }
 
-        // 1. Scan local workspace folders (up to 2 levels deep) and map remote URL -> local path
-        LocalScanResult localRepos = scanLocalWorkspace(config.workspacePath());
+        // 1 & 2. Scan local workspace and fetch GitHub repos in parallel
+        try (ExecutorService pool = Executors.newFixedThreadPool(8)) {
+            CompletableFuture<LocalScanResult> localFuture =
+                    CompletableFuture.supplyAsync(() -> scanLocalWorkspace(config.workspacePath(), pool), pool);
 
-        // 2. Fetch repos from GitHub API
-        JsonNode[] githubRepos = restClient.get()
-                .uri("/user/repos?sort=updated&per_page=100")
-                .header("Authorization", "Bearer " + config.githubToken().trim())
-                .header("Accept", "application/vnd.github+json")
-                .retrieve()
-                .body(JsonNode[].class);
+            CompletableFuture<JsonNode[]> githubFuture = CompletableFuture.supplyAsync(() ->
+                    restClient.get()
+                            .uri("/user/repos?sort=updated&per_page=100")
+                            .header("Authorization", "Bearer " + config.githubToken().trim())
+                            .header("Accept", "application/vnd.github+json")
+                            .retrieve()
+                            .body(JsonNode[].class), pool);
 
-        if (githubRepos == null) return List.of();
+            LocalScanResult localRepos = localFuture.join();
+            JsonNode[] githubRepos = githubFuture.join();
 
-        List<RepoInfo> result = new ArrayList<>();
-        for (JsonNode repo : githubRepos) {
-            String name = repo.path("name").asText("");
-            String fullName = repo.path("full_name").asText("");
-            String cloneUrl = repo.path("clone_url").asText("");
-            String htmlUrl = repo.path("html_url").asText("");
-            String defaultBranch = repo.hasNonNull("default_branch")
-                    ? repo.get("default_branch").asText("main")
-                    : "main";
+            if (githubRepos == null) return List.of();
 
-            String normalizedSlug = normalizeGitHubSlug(cloneUrl);
-            String localPath = localRepos.bySlug().get(normalizedSlug);
-            if (localPath == null && !name.isBlank()) {
-                // Fallback by repository name when user renamed their GitHub username
-                localPath = localRepos.byRepoName().get(name.toLowerCase().trim());
+            List<CompletableFuture<RepoInfo>> repoFutures = new ArrayList<>(githubRepos.length);
+            for (JsonNode repo : githubRepos) {
+                repoFutures.add(CompletableFuture.supplyAsync(() -> {
+                    String name = repo.path("name").asText("");
+                    String fullName = repo.path("full_name").asText("");
+                    String cloneUrl = repo.path("clone_url").asText("");
+                    String htmlUrl = repo.path("html_url").asText("");
+                    String defaultBranch = repo.hasNonNull("default_branch")
+                            ? repo.get("default_branch").asText("main")
+                            : "main";
+
+                    String normalizedSlug = normalizeGitHubSlug(cloneUrl);
+                    String localPath = localRepos.bySlug().get(normalizedSlug);
+                    if (localPath == null && !name.isBlank()) {
+                        localPath = localRepos.byRepoName().get(name.toLowerCase().trim());
+                    }
+                    boolean isLocal = localPath != null;
+
+                    String currentBranch = defaultBranch;
+                    boolean hasChanges = false;
+
+                    if (isLocal) {
+                        CommandResult branchRes = gitExecutor.execute(localPath, List.of("git", "rev-parse", "--abbrev-ref", "HEAD"));
+                        if (branchRes.success()) currentBranch = branchRes.output().trim();
+
+                        CommandResult statusRes = gitExecutor.execute(localPath, List.of("git", "status", "--porcelain", "--ignore-submodules=dirty"));
+                        hasChanges = statusRes.success() && !statusRes.output().isBlank() && !statusRes.output().equals("Command executed successfully.");
+                    }
+
+                    return new RepoInfo(name, fullName, cloneUrl, htmlUrl, defaultBranch, isLocal, localPath, currentBranch, hasChanges);
+                }, pool));
             }
-            boolean isLocal = localPath != null;
 
-            String currentBranch = defaultBranch;
-            boolean hasChanges = false;
-
-            if (isLocal) {
-                CommandResult branchRes = gitExecutor.execute(localPath, List.of("git", "rev-parse", "--abbrev-ref", "HEAD"));
-                if (branchRes.success()) currentBranch = branchRes.output().trim();
-
-                CommandResult statusRes = gitExecutor.execute(localPath, List.of("git", "status", "--porcelain", "--ignore-submodules=dirty"));
-                hasChanges = statusRes.success() && !statusRes.output().isBlank() && !statusRes.output().equals("Command executed successfully.");
+            List<RepoInfo> result = new ArrayList<>(repoFutures.size());
+            for (CompletableFuture<RepoInfo> future : repoFutures) {
+                result.add(future.join());
             }
-
-            result.add(new RepoInfo(name, fullName, cloneUrl, htmlUrl, defaultBranch, isLocal, localPath, currentBranch, hasChanges));
+            return result;
         }
-        return result;
     }
 
     public GitHubUser fetchAuthenticatedUser() {
@@ -170,42 +186,47 @@ public class GitHubSyncService {
 
     private record LocalScanResult(Map<String, String> bySlug, Map<String, String> byRepoName) {}
 
-    private LocalScanResult scanLocalWorkspace(String workspacePath) {
-        Map<String, String> bySlug = new HashMap<>();
-        Map<String, String> byRepoName = new HashMap<>();
+    private LocalScanResult scanLocalWorkspace(String workspacePath, ExecutorService pool) {
+        Map<String, String> bySlug = new ConcurrentHashMap<>();
+        Map<String, String> byRepoName = new ConcurrentHashMap<>();
 
+        List<File> candidateDirs = new ArrayList<>();
         for (String linkedPath : configService.getLinkedRepoPaths()) {
             File linkedDir = new File(linkedPath);
             if (linkedDir.isDirectory()) {
-                tryRegisterLocalRepo(linkedDir, bySlug, byRepoName);
+                candidateDirs.add(linkedDir);
             }
         }
 
-        if (workspacePath == null || workspacePath.isBlank()) {
-            return new LocalScanResult(bySlug, byRepoName);
-        }
-
-        File root = new File(workspacePath);
-        File[] levelOneFolders = root.listFiles(File::isDirectory);
-        if (levelOneFolders == null) {
-            return new LocalScanResult(bySlug, byRepoName);
-        }
-
-        for (File folder : levelOneFolders) {
-            if (IGNORED_DIRS.contains(folder.getName())) continue;
-
-            if (tryRegisterLocalRepo(folder, bySlug, byRepoName)) {
-                continue;
-            }
-
-            // Scan one nested level deeper (e.g. C:\projects\safqa.app\safqa.app)
-            File[] levelTwoFolders = folder.listFiles(File::isDirectory);
-            if (levelTwoFolders == null) continue;
-            for (File subFolder : levelTwoFolders) {
-                if (IGNORED_DIRS.contains(subFolder.getName())) continue;
-                tryRegisterLocalRepo(subFolder, bySlug, byRepoName);
+        if (workspacePath != null && !workspacePath.isBlank()) {
+            File root = new File(workspacePath);
+            File[] levelOneFolders = root.listFiles(File::isDirectory);
+            if (levelOneFolders != null) {
+                for (File folder : levelOneFolders) {
+                    if (IGNORED_DIRS.contains(folder.getName())) continue;
+                    if (Files.exists(folder.toPath().resolve(".git"))) {
+                        candidateDirs.add(folder);
+                    } else {
+                        File[] levelTwoFolders = folder.listFiles(File::isDirectory);
+                        if (levelTwoFolders != null) {
+                            for (File subFolder : levelTwoFolders) {
+                                if (!IGNORED_DIRS.contains(subFolder.getName())
+                                        && Files.exists(subFolder.toPath().resolve(".git"))) {
+                                    candidateDirs.add(subFolder);
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
+
+        List<CompletableFuture<Void>> futures = new ArrayList<>(candidateDirs.size());
+        for (File dir : candidateDirs) {
+            futures.add(CompletableFuture.runAsync(() -> tryRegisterLocalRepo(dir, bySlug, byRepoName), pool));
+        }
+        CompletableFuture.allOf(futures.toArray(new CompletableFuture[0])).join();
+
         return new LocalScanResult(bySlug, byRepoName);
     }
 
